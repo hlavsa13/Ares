@@ -3,7 +3,7 @@
 Kontrola obchodních partnerů (dodavatelů a odběratelů) vůči veřejným rejstříkům ČR.
 
 Zdroje:
-  * ARES (ekonomické subjekty + veřejný rejstřík)  -> existence, sídlo, zánik, likvidace, statutáři
+  * ARES (ekonomické subjekty + veřejný rejstřík)  -> existence, sídlo, zánik, likvidace
   * Registr plátců DPH (MF ČR, ADIS)               -> nespolehlivý plátce, zveřejněné bankovní účty
   * Insolvenční rejstřík (ISIR, veřejná WS)        -> probíhající insolvenční řízení
 
@@ -132,7 +132,7 @@ def ares(ico):
 
 
 def ares_vr(ico):
-    """Veřejný rejstřík: statutární orgán a likvidace. Vrací None, pokud subjekt v VR není."""
+    """Veřejný rejstřík: zapsaná likvidace. Vrací None, pokud subjekt v VR není."""
     try:
         _, body = http(ARES_VR_URL.format(ico=ico))
     except urllib.error.HTTPError as e:
@@ -142,26 +142,13 @@ def ares_vr(ico):
     d = json.loads(body)
     zaznamy = d.get("zaznamy") or []
     z = next((x for x in zaznamy if x.get("primarniZaznam")), zaznamy[0] if zaznamy else {})
-    statutari = []
-    for org in z.get("statutarniOrgany") or []:
-        if org.get("datumVymazu"):
-            continue
-        for cl in org.get("clenoveOrganu") or []:
-            if cl.get("datumVymazu"):
-                continue
-            fo, po = cl.get("fyzickaOsoba") or {}, cl.get("pravnickaOsoba") or {}
-            jm = " ".join(x for x in [fo.get("titulPredJmenem"), fo.get("jmeno"), fo.get("prijmeni")] if x)
-            jm = jm or po.get("obchodniJmeno") or ""
-            fce = (cl.get("clenstvi") or {}).get("funkce", {}).get("nazev") or cl.get("nazevAngazma") or ""
-            if jm:
-                statutari.append(f"{jm} ({fce})" if fce else jm)
     likvidace = False
     for _, v in najdi_klice(z, "likvidac"):
         polozky = v if isinstance(v, list) else [v]
         for p in polozky:
             if p and not (isinstance(p, dict) and p.get("datumVymazu")):
                 likvidace = True
-    return {"statutari": statutari, "likvidace": likvidace}
+    return {"likvidace": likvidace}
 
 
 # ---------------------------------------------------------------- Registr plátců DPH
@@ -330,19 +317,33 @@ def vyhodnot(v):
         if d["nespolehlivy"] == "ANO":
             r.append("NESPOLEHLIVÝ PLÁTCE DPH")
         elif d["nespolehlivy"] == "NENALEZEN":
-            u.append("DIČ není v registru plátců DPH (není plátce nebo skupinová registrace)")
+            pass
         if d["nespolehlivy"] in ("ANO", "NE") and not d["ucty"]:
             u.append("Plátce DPH nemá zveřejněný žádný bankovní účet")
         if v["ucetKOvereni"]:
             if normalizuj_ucet(v["ucetKOvereni"]) not in d["ucty"]:
                 r.append(f"Účet {v['ucetKOvereni']} NENÍ zveřejněn v registru DPH (riziko ručení za DPH)")
     elif a and a.get("nalezen") and not a.get("dic"):
-        u.append("Subjekt nemá DIČ / není plátce DPH")
         if v["ucetKOvereni"]:
             u.append("Účet nelze ověřit – subjekt není plátce DPH")
 
     if v["chyby"]:
         u.extend(v["chyby"])
+
+
+def platce_dph(v):
+    """ANO / NE / '' (nezjištěno)."""
+    a = v["info"].get("ares") or {}
+    d = v["info"].get("dph")
+    if not a.get("nalezen"):
+        return ""
+    if not a.get("dic"):
+        return "NE"
+    if d:
+        return "ANO" if d["nespolehlivy"] in ("ANO", "NE") else "NE"
+    if a.get("stavDPH") == "AKTIVNI":
+        return "ANO"
+    return "" if any(c.startswith("Registr DPH") for c in v["chyby"]) else "NE"
 
 
 def stav(v):
@@ -352,16 +353,15 @@ def stav(v):
 def do_radku(v):
     a = v["info"].get("ares") or {}
     d = v["info"].get("dph") or {}
-    vr = v["info"].get("vr") or {}
     return {
         "Stav": stav(v),
         "IČO": v["ico"],
         "Název": v["nazev"],
         "DIČ": a.get("dic") or "",
         "Sídlo": a.get("sidlo") or "",
-        "Nespolehlivý plátce": d.get("nespolehlivy", ""),
+        "Plátce DPH": platce_dph(v),
+        "Nespolehlivý plátce": d.get("nespolehlivy", "") if d.get("nespolehlivy") in ("ANO", "NE") else "",
         "Zveřejněné účty": ", ".join(d.get("ucty", [])),
-        "Statutární orgán": "; ".join(vr.get("statutari", [])),
         "Rizika": " | ".join(v["rizika"]),
         "Upozornění": " | ".join(v["upozorneni"]),
         "Zkontrolováno": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -403,7 +403,7 @@ ul{margin:0;padding-left:18px}.r{color:#a3261b}.u{color:#8a5a00}.muted{color:#5b
 details summary{cursor:pointer;color:#1f5fd6;font-size:13px}
 </style></head><body><main>
 <h1>Kontrola obchodních partnerů</h1>
-<p class="sub">ARES · veřejný rejstřík · registr plátců DPH (nespolehlivý plátce, zveřejněné účty) · insolvenční rejstřík</p>
+<p class="sub">ARES · obchodní rejstřík · registr plátců DPH (nespolehlivý plátce, zveřejněné účty) · insolvenční rejstřík</p>
 <div class="card">
 <label for="t"><b>IČO</b> – jedno na řádek. Volitelně za středník číslo účtu, na který platíte (ověří se v registru DPH).</label>
 <textarea id="t" placeholder="27082440&#10;00177041;123456789/0800"></textarea>
@@ -424,10 +424,10 @@ $('go').onclick=async()=>{const txt=$('t').value.trim();if(!txt)return;
 function render(v){$('out').hidden=false;$('tb').innerHTML=v.map((x,i)=>{const R=rows[i];
  const li=(a,c)=>a.map(t=>`<li class="${c}">${esc(t)}</li>`).join('');
  return `<tr><td><span class="b ${R['Stav']}">${R['Stav']}</span></td>
- <td><b>${esc(R['Název'])||'—'}</b><div class="muted">IČO ${esc(R['IČO'])}${R['DIČ']?' · DIČ '+esc(R['DIČ']):''}</div><div class="muted">${esc(R['Sídlo'])}</div></td>
+ <td><b>${esc(R['Název'])||'—'}</b><div class="muted">IČO ${esc(R['IČO'])}${R['DIČ']?' · DIČ '+esc(R['DIČ']):''}</div><div class="muted">Plátce DPH: <b>${R['Plátce DPH']||'nezjištěno'}</b></div><div class="muted">${esc(R['Sídlo'])}</div></td>
  <td><ul>${li(x.rizika,'r')}${li(x.upozorneni,'u')}${!x.rizika.length&&!x.upozorneni.length?'<li>Bez zjištěných rizik</li>':''}</ul>
  <details><summary>Detail</summary><div class="muted">Nespolehlivý plátce: ${esc(R['Nespolehlivý plátce'])||'—'}<br>
- Zveřejněné účty: ${esc(R['Zveřejněné účty'])||'—'}<br>Statutární orgán: ${esc(R['Statutární orgán'])||'—'}<br>
+ Zveřejněné účty: ${esc(R['Zveřejněné účty'])||'—'}<br>
  <a href="https://ares.gov.cz/ekonomicke-subjekty?ico=${R['IČO']}" target="_blank">ARES</a> ·
  <a href="https://or.justice.cz/ias/ui/rejstrik-$firma?ico=${R['IČO']}" target="_blank">Obchodní rejstřík</a> ·
  <a href="https://isir.justice.cz/isir/ueu/vysledek_lustrace.do?ic=${R['IČO']}&aktualnost=AKTUALNI_I_UKONCENA" target="_blank">ISIR</a></div></details></td></tr>`}).join('')}

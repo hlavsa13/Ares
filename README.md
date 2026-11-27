@@ -4,7 +4,7 @@ Webová aplikace pro kontrolu dodavatelů a odběratelů vůči veřejným rejst
 
 | Zdroj | Co hlídá |
 |---|---|
-| ARES + veřejný rejstřík | existence IČO, zánik, likvidace, statutární orgán, nově založené firmy |
+| ARES + veřejný rejstřík | existence IČO, zánik, likvidace, nově založené firmy |
 | Registr plátců DPH | nespolehlivý plátce, zveřejněné bankovní účty, ověření účtu, na který platíte |
 | Insolvenční rejstřík (ISIR) | probíhající insolvenční řízení |
 
