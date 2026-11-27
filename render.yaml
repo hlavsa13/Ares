@@ -3,6 +3,7 @@ services:
     name: kontrola-partneru
     runtime: python
     plan: free
+    region: frankfurt
     buildCommand: "echo ok"
     startCommand: "python kontrola_partneru.py"
     envVars:
