@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: kontrola-partneru
+    runtime: python
+    plan: free
+    buildCommand: "echo ok"
+    startCommand: "python kontrola_partneru.py"
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: APP_HESLO
+        sync: false
